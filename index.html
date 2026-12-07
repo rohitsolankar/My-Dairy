@@ -41,7 +41,12 @@ body.big{font-size:19px}body.big input,body.big select{font-size:22px}body.big .
 <script>
 var KEY='dairy_v1',S={name:'',entries:[],feeds:[]},mem=null;
 try{var raw=localStorage.getItem(KEY);if(raw)S=JSON.parse(raw)}catch(e){}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+var DB=null;
+function idb(cb){if(DB)return cb(DB);try{var q=indexedDB.open('dairydb',1);q.onupgradeneeded=function(){q.result.createObjectStore('kv')};q.onsuccess=function(){DB=q.result;cb(DB)};q.onerror=function(){cb(null)}}catch(e){cb(null)}}
+function idbPut(j,cb){idb(function(d){if(!d)return cb&&cb(false);try{var t=d.transaction('kv','readwrite');t.objectStore('kv').put(j,'s');t.oncomplete=function(){cb&&cb(true)};t.onerror=function(){cb&&cb(false)}}catch(e){cb&&cb(false)}})}
+function idbGet(cb){idb(function(d){if(!d)return cb(null);try{var r=d.transaction('kv').objectStore('kv').get('s');r.onsuccess=function(){cb(r.result)};r.onerror=function(){cb(null)}}catch(e){cb(null)}})}
+function idbInit(){idbGet(function(j){try{var d=j&&JSON.parse(j);if(d&&d.entries&&(d._t||0)>(S._t||0)){S=d;if(!S.lang)S.lang='en';render()}else if(S.name||S.entries.length)idbPut(JSON.stringify(S))}catch(e){}});try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}}
+function save(){S._t=Date.now();var j=JSON.stringify(S),ok=false;try{localStorage.setItem(KEY,j);ok=true}catch(e){}idbPut(j,function(k){if(!ok&&!k)toast('Storage full – download backup')})}
 var $=function(i){return document.getElementById(i)};
 function iso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function fd(s){var p=s.split('-');return p[2]+'/'+p[1]+'/'+p[0]}
@@ -68,7 +73,7 @@ function render(){nav();title();if(!S.name&&tab!='set'){tab='set'}
  else if(tab=='feed')h=perBar()+feedForm()+feedList();
  else if(tab=='report')h=perBar()+report();
  else h=settings();
- $('app').innerHTML=h;document.body.classList.toggle('big',!!S.big);lang()}
+ $('app').innerHTML=h;document.body.classList.toggle('big',!!S.big);lang();if(tab=='set')stInfo()}
 function dateBox(o,k){return '<label>Date (DD/MM/YYYY): <b>'+fd(o.d)+'</b></label><div class="row"><button class="ib" style="flex:0 0 52px" onclick="shiftDay('+k+',-1)">◀</button><input type="date" value="'+o.d+'" onchange="'+k+'.d=this.value||'+k+'.d;render()"><button class="ib" style="flex:0 0 52px" onclick="shiftDay('+k+',1)">▶</button></div>'}
 function entryForm(){var a=F.l*F.r;
  return '<div class="card"><h2>'+(F.id?'✏️ Edit milk entry':'➕ Add milk')+'</h2>'+dateBox(F,'F')+
@@ -143,6 +148,8 @@ function chart(c,ds){if(!ds.length)return '';var mx=1;ds.forEach(function(d){var
 function shr(){var c=calc(),r=range(),t=(S.name||'My Dairy')+'\n'+fd(r[0])+' - '+fd(r[1])+'\n🌅 '+tx('Morning')+': '+lit(c.ml)+' = '+money(c.ma)+'\n🌙 '+tx('Evening')+': '+lit(c.el)+' = '+money(c.ea)+'\n🥛 '+tx('Total milk')+': '+lit(c.ml+c.el)+' = '+money(c.sale)+'\n🌾 '+tx('Feed cost')+': '+money(c.fa)+'\n💰 '+tx('ACTUAL PROFIT')+': '+money(c.profit);
  if(navigator.share)navigator.share({text:t}).catch(function(){});else window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank')}
 [['Final rate ₹/L (applies to all milk in this period)','अंतिम दर ₹/लि (या कालावधीतील सर्व दुधाला लागू)','अंतिम दर ₹/ली (इस अवधि के सारे दूध पर लागू)'],['Final rate','अंतिम दर','अंतिम दर'],['Using final rate for all milk','सर्व दुधाला अंतिम दर वापरला आहे','सारे दूध पर अंतिम दर लगा है'],['Empty = per-entry rates are used','रिकामे = प्रत्येक नोंदीचा दर वापरला जातो','खाली = हर एंट्री का दर लगता है'],['Quantity (1, 2, 3…)','संख्या (1, 2, 3…)','संख्या (1, 2, 3…)'],['Rate ₹ (optional)','दर ₹ (ऐच्छिक)','दर ₹ (वैकल्पिक)'],['Enter rate','दर टाका','दर डालें'],['Qty','संख्या','संख्या']].forEach(function(r){D.mr[r[0]]=r[1];D.hi[r[0]]=r[2]});
+[['Storage','साठवण','स्टोरेज'],['records saved','नोंदी जतन','रिकॉर्ड सेव'],['KB used of','KB वापरले, एकूण','KB इस्तेमाल, कुल'],['MB available','MB उपलब्ध','MB उपलब्ध']].forEach(function(r){D.mr[r[0]]=r[1];D.hi[r[0]]=r[2]});
+function stInfo(){var e=document.createElement('div'),n=S.entries.length+S.feeds.length;e.className='card';e.innerHTML='<h2>💽 '+tx('Storage')+'</h2><div id="sti" style="font-size:14px;color:var(--mu)">'+n+' '+tx('records saved')+'</div>';$('app').appendChild(e);try{navigator.storage.estimate().then(function(x){$('sti').textContent=n+' '+tx('records saved')+' · '+Math.round(x.usage/1024)+' '+tx('KB used of')+' '+Math.round(x.quota/1048576)+' '+tx('MB available')}).catch(function(){})}catch(x){}}
 function rd(n){return Math.round(n*100)/100}
 function FR(){return (S.fr&&S.fr[P.ym+'-'+P.h])||0}
 function setFR(v){v=parseFloat(v);S.fr=S.fr||{};var k=P.ym+'-'+P.h;if(v>0)S.fr[k]=v;else delete S.fr[k];save();toast('Saved ✔');render()}
@@ -162,6 +169,7 @@ function addL(n){keep();F.l=String(Math.round(((parseFloat(F.l)||0)+n)*100)/100)
 function today(){var td=iso(new Date()),c={ml:0,el:0,a:0};S.entries.filter(function(e){return e.d==td}).forEach(function(e){if(e.s=='M')c.ml+=e.l;else c.el+=e.l;c.a+=e.l*(e.r||0)});
  return '<div class="card"><div style="font-size:20px;font-weight:700;color:var(--pr);margin-bottom:6px">'+greet()+' 🙏</div><h2>📅 Today · '+fd(td)+'</h2><div class="grid"><div class="st"><span>🌅 Morning milk</span><b>'+lit(c.ml)+'</b></div><div class="st"><span>🌙 Evening milk</span><b>'+lit(c.el)+'</b></div><div class="st big"><span>Total milk sale</span><b>'+money(c.a)+'</b></div></div></div>'}
 if(!S.lang){var nl=(navigator.language||'').slice(0,2);S.lang=D[nl]?nl:'en'}
+idbInit();
 render();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
 </script></body></html>
